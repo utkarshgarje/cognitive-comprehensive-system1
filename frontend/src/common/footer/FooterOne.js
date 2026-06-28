@@ -26,7 +26,7 @@ const FooterOne = () => {
                   </p>
                   <p className="description">
                     <FaMap className="" style={{ marginRight: "10px" }} />
-                    VIT, Pune
+                    SKNCOE, Pune
                   </p>
                   <ul className="social-share">
                     <li>
@@ -166,7 +166,7 @@ const FooterOne = () => {
             <div className="row">
               <div className="col-lg-12">
                 <div className="inner text-center">
-                  <p>© Copyright 2024. All rights reserved.</p>
+                  <p>© Copyright 2025. All rights reserved.</p>
                 </div>
               </div>
             </div>

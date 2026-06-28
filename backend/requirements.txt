@@ -1,7 +1,10 @@
-langchain
 fastapi[all]
+langchain
 langchain-openai
+openai
 python-dotenv
 youtube-transcript-api
 supabase
 gunicorn
+httpx
+langchain-text-splitters

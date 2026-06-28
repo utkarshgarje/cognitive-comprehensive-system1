@@ -13,7 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from youtube_transcript_api import YouTubeTranscriptApi
 from supabase import create_client, Client
-from google.api_core.exceptions import ResourceExhausted
+from openai import RateLimitError
 
 from rag.rag import (
     generate_chat_response,
@@ -61,7 +61,7 @@ async def chat(input_text: str = Body(...)):
     try:
         chat_response = await generate_chat_response(input_text)
         return {"data": chat_response}
-    except ResourceExhausted as e:
+    except RateLimitError as e:
         print(f"❌ Rate Limit Error in /api/chat/: {e}")
         raise HTTPException(status_code=429, detail="API rate limit exceeded. Please try again shortly.")
     except Exception as e:
@@ -81,7 +81,7 @@ async def summary(request: ContentRequest):
         transcript_summary = await generate_transcript_summary(request.transcript)
         save_to_supabase(request.user_id, transcript_summary, "summary", "txt")
         return {"data": transcript_summary}
-    except ResourceExhausted as e:
+    except RateLimitError as e:
         print(f"❌ Rate Limit Error in /api/summary/: {e}")
         raise HTTPException(status_code=429, detail="API rate limit exceeded generating summary. Please try again shortly.")
     except Exception as e:
@@ -95,7 +95,7 @@ async def subjects(request: ContentRequest):
         subjects_list = await generate_subjects(request.transcript)
         save_to_supabase(request.user_id, subjects_list, "subjects", "json")
         return {"data": subjects_list}
-    except ResourceExhausted as e:
+    except RateLimitError as e:
         print(f"❌ Rate Limit Error in /api/subjects/: {e}")
         raise HTTPException(status_code=429, detail="API rate limit exceeded generating subjects. Please try again shortly.")
     except Exception as e:
@@ -111,20 +111,44 @@ class YTLinkRequest(BaseModel):
 async def yt_link(request: YTLinkRequest):
     try:
         url = request.url
+
         if "&list" in url:
             url = url.split("&list")[0]
-        if "?v=" not in url:
-            raise ValueError("Invalid YouTube URL format. Missing '?v='.")
-        video_id = url.split("?v=")[1].split("&")[0]
 
-        raw_subtitles = YouTubeTranscriptApi.get_transcript(video_id)
-        transcript = " ".join(re.sub(r'\n+', ' ', row['text']) for row in raw_subtitles)
+        # supports youtu.be links too
+        if "youtu.be/" in url:
+            video_id = url.split("youtu.be/")[1].split("?")[0]
+
+        elif "?v=" in url:
+            video_id = url.split("?v=")[1].split("&")[0]
+
+        else:
+            raise ValueError("Invalid YouTube URL format.")
+
+        api = YouTubeTranscriptApi()
+
+        raw_subtitles = api.fetch(video_id)
+
+        transcript = " ".join(
+            re.sub(r"\n+", " ", chunk.text)
+            for chunk in raw_subtitles
+        )
+
         return {"transcript": transcript}
+
     except Exception as e:
         print(f"❌ Error in /api/yt_link/: {e}")
+
         if "No transcript found" in str(e):
-            raise HTTPException(status_code=404, detail=f"Could not find transcript for video: {e}")
-        raise HTTPException(status_code=500, detail=f"Error processing YouTube link: {e}")
+            raise HTTPException(
+                status_code=404,
+                detail=f"Could not find transcript: {e}"
+            )
+
+        raise HTTPException(
+            status_code=500,
+            detail=f"Error processing YouTube link: {e}"
+        )
 
 @app.post("/api/flashcards/")
 async def flashcards(request: ContentRequest):
@@ -209,7 +233,7 @@ async def flashcards(request: ContentRequest):
 
         image_urls = [image_url_map.get(i) for i in range(len(flashcards_result.flashcards))]
         return {"questions": questions, "answers": answers, "images": image_urls}
-    except ResourceExhausted as e:
+    except RateLimitError as e:
         print(f"❌ Rate Limit Error in /api/flashcards/: {e}")
         raise HTTPException(status_code=429, detail="API rate limit exceeded generating flashcards. Please try again shortly.")
     except ValueError as ve:
@@ -264,7 +288,7 @@ async def quiz(request: ContentRequest):
         print(f"Final {difficulty} quiz data (after processing): {json.dumps(quiz_data, indent=2)}")
         save_to_supabase(request.user_id, quiz_data, "quiz", "json")
         return {"data": quiz_data}
-    except ResourceExhausted as e:
+    except RateLimitError as e:
         print(f"❌ Rate Limit Error in /api/quiz/: {e}")
         raise HTTPException(status_code=429, detail="API rate limit exceeded generating quiz. Please try again shortly.")
     except ValueError as ve:

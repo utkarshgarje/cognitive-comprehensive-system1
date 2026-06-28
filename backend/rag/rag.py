@@ -3,7 +3,7 @@ import asyncio
 import httpx
 import time
 from dotenv import load_dotenv
-from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_openai import ChatOpenAI
 from rag.chains import (
     create_chat_chain,
     create_flashcard_chain,
@@ -17,26 +17,27 @@ from rag.chains import (
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_core.runnables import Runnable
 from rag.data_models import FlashCards, QuestionAndAnswer, QuestionsAndAnswers
-from google.api_core.exceptions import ResourceExhausted
+from openai import RateLimitError
+from pydantic import BaseModel, Field
 
 load_dotenv()
 
 # Configuration
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+NVIDIA_API_KEY = os.getenv("NVIDIA_API_KEY")
 STABILITY_API_KEY = os.getenv("STABILITY_API_KEY")
-if not GEMINI_API_KEY:
-    raise ValueError("GEMINI_API_KEY environment variable not set.")
+if not NVIDIA_API_KEY:
+    raise ValueError("NVIDIA_API_KEY environment variable not set.")
 if not STABILITY_API_KEY:
     raise ValueError("STABILITY_API_KEY environment variable not set.")
 
 # LLM Initialization
-llm = ChatGoogleGenerativeAI(
-    model="gemini-1.5-flash",
+llm = ChatOpenAI(
+    model="meta/llama-3.1-70b-instruct",
     temperature=0,
-    request_timeout=120,
-    google_api_key=GEMINI_API_KEY,
+    timeout=120,
+    api_key=NVIDIA_API_KEY,
+    base_url="https://integrate.api.nvidia.com/v1"
 )
-
 # Stability AI Configuration
 stability_api_url = "https://api.stability.ai"
 stability_model = "stable-diffusion-v1-6"
@@ -126,7 +127,7 @@ async def generate_transcript_summary(transcript: str) -> str:
         output = await response_clean_chain.ainvoke({"transcript": full_summary})
         print("✅ Summary generation complete.")
         return output
-    except ResourceExhausted as e:
+    except RateLimitError as e:
         print(f"❌ Rate limit hit during summary cleaning: {e}")
         return f"[Uncleaned Summary due to rate limit]: {full_summary}"
     except Exception as e:
